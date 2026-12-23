@@ -415,18 +415,19 @@
       <select id="vehicleSelect" onchange="onVehicleSelect(this.value)">
         <option value="">— Choose registration —</option>
         <option value="S24575">S24575 — Ralph Morgan</option>
-        <option value="S44080">S44080 — Nicolas Mussard</option>
+        <option value="S26401">S26401 — Stevio Legaie</option>
         <option value="S29212">S29212 — Vilma Vel</option>
-        <option value="S38994">S38994 — Manuel Louis-Marie</option>
-        <option value="S47423">S47423 — Alex Kisenga</option>
-        <option value="S47208">S47208 — Terence Padayachy</option>
-        <option value="S47201">S47201 — Peter Leba</option>
-        <option value="S47207">S47207 — Mark Briones</option>
-        <option value="S47202">S47202 — Bernie Cadungog</option>
-        <option value="S43621">S43621 — Glenn Aura</option>
         <option value="S30688">S30688 — Andrew Valmont</option>
         <option value="S35490">S35490 — Raphael Killindo</option>
+        <option value="S37180">S37180 — Gustav Pavlu</option>
         <option value="S37542">S37542 — Geordley Dugasse</option>
+        <option value="S38994">S38994 — Peter Leba</option>
+        <option value="S44080">S44080 — Nicolas Mussard</option>
+        <option value="S45034">S45034 — Not allocated</option>
+        <option value="S47201">S47201 — Evans Wahanda</option>
+        <option value="S47202">S47202 — Bernie Cadugong</option>
+        <option value="S47207">S47207 — Alex Kisenga</option>
+        <option value="S47208">S47208 — Mark Briones</option>
         <option value="__NEW__">+ Add a new vehicle</option>
       </select>
       <span class="error-msg">Select a vehicle</span>
@@ -739,22 +740,23 @@
   // ─── CONFIG ────────────────────────────────────────────────────────────────
   const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbwzyQMgVCFQmV-EktsAEAvtUf_c6mz8ewDpnpRSRrrD8Ybp9bdFeWPwW8fpx6DlWPjz/exec';
 
-  // Known fleet — registration: driver name
-  // Update this list when you add a vehicle to the master sheet
-  const FLEET = {
+  // Built-in fleet list. Used only if the live list from the Vehicles tab cannot be loaded.
+  // The page loads the live list when it opens (see loadFleet below).
+  let FLEET = {
     'S24575': 'Ralph Morgan',
-    'S44080': 'Nicolas Mussard',
+    'S26401': 'Stevio Legaie',
     'S29212': 'Vilma Vel',
-    'S38994': 'Manuel Louis-Marie',
-    'S47423': 'Alex Kisenga',
-    'S47208': 'Terence Padayachy',
-    'S47201': 'Peter Leba',
-    'S47207': 'Mark Briones',
-    'S47202': 'Bernie Cadungog',
-    'S43621': 'Glenn Aura',
     'S30688': 'Andrew Valmont',
     'S35490': 'Raphael Killindo',
-    'S37542': 'Geordley Dugasse'
+    'S37180': 'Gustav Pavlu',
+    'S37542': 'Geordley Dugasse',
+    'S38994': 'Peter Leba',
+    'S44080': 'Nicolas Mussard',
+    'S45034': '',
+    'S47201': 'Evans Wahanda',
+    'S47202': 'Bernie Cadugong',
+    'S47207': 'Alex Kisenga',
+    'S47208': 'Mark Briones'
   };
 
   let selectedReg = '';
@@ -772,7 +774,7 @@
       selectedReg = '';
       selectedDriver = '';
       isNewVehicle = true;
-    } else if (val && FLEET[val]) {
+    } else if (val && val in FLEET) {
       newPanel.classList.remove('visible');
       isNewVehicle = false;
       selectedReg = val;
@@ -1014,6 +1016,78 @@
     document.getElementById('success').style.display  = 'none';
     window.scrollTo(0, 0);
   }
+
+  // ─── LIVE FLEET LIST (from the Vehicles tab) ───────────────────────────────
+  // Order of use: live list from the sheet, then the last good list saved on
+  // this phone, then the built-in list above.
+  const FLEET_CACHE_KEY = 'pestea_fleet_v1';
+
+  function readCachedFleet() {
+    try {
+      const raw = localStorage.getItem(FLEET_CACHE_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch (e) { return null; }
+  }
+
+  function saveCachedFleet(obj) {
+    try { localStorage.setItem(FLEET_CACHE_KEY, JSON.stringify(obj)); } catch (e) {}
+  }
+
+  function fleetFromList(list) {
+    if (!Array.isArray(list)) return null;
+    const out = {};
+    list.forEach(v => {
+      const reg = String((v && v.reg) || '').trim().toUpperCase();
+      if (reg) out[reg] = String((v && v.driver) || '').trim();
+    });
+    return Object.keys(out).length ? out : null;
+  }
+
+  function renderFleetOptions() {
+    const sel = document.getElementById('vehicleSelect');
+    const keep = sel.querySelector('option[value=""]');
+    const addNew = sel.querySelector('option[value="__NEW__"]');
+    sel.innerHTML = '';
+    sel.appendChild(keep);
+    Object.keys(FLEET).forEach(reg => {
+      const opt = document.createElement('option');
+      opt.value = reg;
+      opt.textContent = reg + ' — ' + (FLEET[reg] || 'Not allocated');
+      sel.appendChild(opt);
+    });
+    sel.appendChild(addNew);
+  }
+
+  function applyFleet(obj) {
+    // Never change the list while someone is part-way through choosing a vehicle
+    if (selectedReg || isNewVehicle) return false;
+    FLEET = obj;
+    renderFleetOptions();
+    return true;
+  }
+
+  async function loadFleet() {
+    const cached = fleetFromList(
+      Object.entries(readCachedFleet() || {}).map(([reg, driver]) => ({ reg, driver })));
+    if (cached) applyFleet(cached);
+
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 8000);
+      const res = await fetch(APPS_SCRIPT_URL + '?action=fleet', { cache: 'no-store', signal: ctrl.signal });
+      clearTimeout(timer);
+      const json = await res.json();
+      const live = fleetFromList(json && json.fleet);
+      if (live) {
+        saveCachedFleet(live);
+        applyFleet(live);
+      }
+    } catch (e) {
+      // No signal or script error: keep the list already on screen
+    }
+  }
+
+  loadFleet();
 </script>
 
 
